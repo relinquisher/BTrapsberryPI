@@ -1,0 +1,44 @@
+# Homecoming Detector - 設定ファイル
+# このファイルを config.yaml にコピーして編集してください
+
+# スキャン設定
+scan:
+  interval_sec: 15          # スキャンループ間隔(秒)
+  away_timeout_sec: 300     # この秒数未検知で「外出中」に切り替え
+  ble_scan_sec: 5           # BLEスキャン時間(秒)
+  mode: "ble"               # スキャン方式: "ble" (AirPods BLE) / "ping" (固定IP)
+
+# BLE AirPodsデバイス登録
+# python3 discover.py --ble で表示されるmodel_idを登録してください
+ble_devices:
+  - name: "J"
+    model_id: "0e20"        # 例: AirPods Pro
+  - name: "T"
+    model_id: "1420"        # 例: AirPods Pro (2nd gen)
+
+# ping方式のデバイス登録 (mode: "ping" の場合)
+# ルーターでDHCP予約を設定し、固定IPを割り当ててください
+devices:
+  - name: "J"
+    ip: "192.168.2.171"
+  - name: "T"
+    ip: "192.168.2.177"
+
+# 通知設定
+notify:
+  # LINE Notify
+  line:
+    enabled: false
+    token: "YOUR_LINE_NOTIFY_TOKEN"
+  # Webhook (汎用)
+  webhook:
+    enabled: false
+    url: "http://example.com/webhook"
+
+# ロボホン連携 (将来実装)
+robohon:
+  enabled: false
+  ip: "192.168.1.100"
+  messages:
+    arrive: "{name}さん、おかえりなさい！"
+    leave: "{name}さん、いってらっしゃい！"

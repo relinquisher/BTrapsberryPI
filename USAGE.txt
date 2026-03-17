@@ -1,0 +1,167 @@
+============================================================
+Homecoming Detector - 使い方・セットアップガイド
+============================================================
+
+■ 概要
+  玄関に設置したRaspberry Pi Zero 2WがAirPodsのBLE信号を検知し、
+  ロボホンがしゃべって帰宅を通知する。PCにもポップアップ通知可能。
+
+■ 構成
+  [AirPods] --BLE--> [ラズパイ(玄関)] --Wi-Fi--> [ロボホン] しゃべる
+                                       --Wi-Fi--> [PC] ポップアップ(任意)
+
+■ 必要なもの
+  - Raspberry Pi Zero 2W + micro USB電源(5V/2A以上)
+  - AirPods（家族が常時装着）
+  - ロボホン（帰宅通知アプリをインストール済み）
+  - 家のWi-Fiネットワーク
+
+============================================================
+セットアップ手順
+============================================================
+
+【1. ラズパイのOS書き込み】
+  1. Raspberry Pi Imager でSDカードに書き込む
+     - OS: Raspberry Pi OS (32-bit)
+     - ホスト名: homecoming
+     - ユーザー: pi / パスワード設定
+     - Wi-Fi: 家のSSID/パスワードを入力
+     - SSH: 有効にする
+  2. SDカードをラズパイに挿して電源ON
+  3. PCから接続確認: ping homecoming.local
+
+【2. ラズパイにコードを転送】
+  PCで実行:
+    scp -r C:\Users\Y\Documents\BTrapsberryPI pi@homecoming.local:~/homecoming-detector
+
+【3. セットアップスクリプト実行】
+  SSHでラズパイに入る:
+    ssh pi@homecoming.local
+  セットアップ:
+    cd ~/homecoming-detector && bash setup_raspi.sh
+
+  これで以下が自動設定される:
+    - Bluetooth/bluez インストール・有効化
+    - Python venv + bleak等インストール
+    - BLEスキャン権限設定
+    - systemdサービス登録
+
+【4. Bluetooth起動確認】
+    sudo rfkill unblock bluetooth
+    sudo bluetoothctl power on
+
+  /etc/bluetooth/main.conf に AutoEnable=true が設定済みなら
+  再起動後は自動でONになる。
+
+【5. config.yaml 設定】
+  重要な設定項目:
+    scan:
+      interval_sec: 15        # スキャン間隔(秒)
+      ble_scan_sec: 5          # BLEスキャン時間(秒)
+      cooldown_sec: 60         # 通知間隔(秒)。連続通知防止
+      rssi_threshold: -65      # BLE信号強度の閾値(dBm)
+      mode: ble                # スキャン方式
+
+    ble_devices:
+      - name: J                # 通知に表示する名前
+
+    notify:
+      webhook:
+        enabled: true
+        url: http://192.168.2.90:8765/notify   # PC通知サーバー
+
+    robohon:
+      enabled: true
+      ip: 192.168.2.196       # ロボホンのIPアドレス
+      port: 8080
+
+【6. サービス起動】
+    sudo systemctl start homecoming-detector
+    sudo systemctl status homecoming-detector   # 状態確認
+    sudo journalctl -u homecoming-detector -f   # ログ確認
+
+============================================================
+ロボホン帰宅通知アプリ
+============================================================
+
+  プロジェクト: C:\Users\Y\Documents\RoBoHoNHomecoming
+
+【ビルド】
+  cd C:\Users\Y\Documents\RoBoHoNHomecoming
+  gradlew assembleDebug
+
+【インストール】
+  adb connect 192.168.2.196:5555
+  adb -s 192.168.2.196:5555 install app\build\outputs\apk\debug\app-debug.apk
+
+【初回起動】
+  adb -s 192.168.2.196:5555 shell am start -n com.robohon.homecoming/.MainActivity
+
+  初回起動でWebhookサービス(ポート8080)が開始される。
+  以降はロボホン起動時に自動でサービスが立ち上がる。
+
+【動作テスト】
+  curl -X POST http://192.168.2.196:8080/notify -H "Content-Type: application/json" -d "{\"message\": \"テスト通知\"}"
+
+============================================================
+PC通知サーバー（任意）
+============================================================
+
+  PCを起動していればポップアップ通知も受け取れる。
+  なくても動作する（ロボホン通知は独立）。
+
+【起動】
+  python C:\Users\Y\Documents\BTrapsberryPI\pc_notify_server.py
+
+【ファイアウォール設定（管理者で実行）】
+  netsh advfirewall firewall add rule name="Homecoming Notify" dir=in action=allow protocol=TCP localport=8765
+
+============================================================
+RSSI閾値の調整
+============================================================
+
+  rssi_threshold の値で検知距離が変わる:
+    -40dBm: 非常に近い(0.5m以内)
+    -55dBm: 近い(1-2m)
+    -65dBm: 中距離(2-4m) ← 現在の設定
+    -80dBm: 遠い(5m以上、誤検知しやすい)
+
+  調整方法:
+    1. ラズパイで config.yaml の rssi_threshold を変更
+    2. sudo systemctl restart homecoming-detector
+
+============================================================
+トラブルシューティング
+============================================================
+
+【Bluetoothが起動しない】
+  sudo rfkill unblock bluetooth
+  sudo systemctl restart bluetooth
+  sudo bluetoothctl power on
+
+【AirPodsが検知されない】
+  - AirPodsが耳に装着されているか確認
+  - rssi_threshold を -80 に緩めてテスト
+  - discover.py --ble でBLEスキャンを手動実行
+
+【ロボホンがしゃべらない】
+  - ロボホンのWi-Fi接続を確認
+  - adb connect 192.168.2.196:5555 で接続確認
+  - curl でロボホンに直接テスト通知を送る
+  - 帰宅通知アプリを一度起動してWebhookサービスを開始
+
+【PCにポップアップが出ない】
+  - pc_notify_server.py が起動しているか確認
+  - ファイアウォールでポート8765が開いているか確認
+
+【通知が来すぎる/来なさすぎる】
+  - cooldown_sec: 通知間隔を調整（デフォルト60秒）
+  - rssi_threshold: 検知距離を調整
+
+============================================================
+各機器のIPアドレス
+============================================================
+  ラズパイ:   192.168.2.192 (homecoming.local)
+  ロボホン:   192.168.2.196:8080
+  PC:         192.168.2.90:8765
+============================================================
